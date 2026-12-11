@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClearStep — study in steps you can actually finish</title>
+<style>
+  :root{--bg:#f6f3ec;--ink:#1d2733;--accent:#146c60;--soft:#e3efe9;--warn:#b4552d}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Verdana,Geneva,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7;letter-spacing:.02em}
+  main{max-width:880px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:2.2rem;margin:0 0 4px}
+  .tag{color:var(--accent);font-weight:bold;margin:0 0 24px}
+  section{background:#fff;border:2px solid var(--soft);border-radius:16px;padding:20px;margin:16px 0}
+  textarea{width:100%;min-height:150px;font:inherit;padding:12px;border-radius:10px;border:1px solid #bbb}
+  button{font:inherit;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:10px 22px;cursor:pointer;margin:6px 6px 6px 0}
+  button.ghost{background:var(--soft);color:var(--ink)}
+  .chunk{border-left:6px solid var(--soft);padding:8px 14px;margin:10px 0;font-size:1.08rem}
+  .chunk.done{border-color:var(--accent);opacity:.55}
+  .chip{display:inline-block;background:var(--soft);border-radius:999px;padding:2px 12px;margin:3px}
+  #timer{font-size:2rem;font-weight:bold}
+  .big{font-size:1.15rem}
+  label{display:block;margin:10px 0 4px;font-weight:bold}
+  input[type=range]{width:100%}
+  .card{background:var(--soft);border-radius:12px;padding:14px;margin:10px 0}
+  .answer{font-weight:bold;color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+  <h1>ClearStep</h1>
+  <p class="tag">Dense notes in. Small, finishable steps out. Nothing leaves your browser.</p>
+
+  <section aria-labelledby="h1">
+    <h2 id="h1">1. How stressed are you right now?</h2>
+    <label for="stress">Stress level: <span id="stressVal">3</span> / 5</label>
+    <input id="stress" type="range" min="1" max="5" value="3">
+    <p id="advice" class="big"></p>
+  </section>
+
+  <section aria-labelledby="h2">
+    <h2 id="h2">2. Paste your lecture notes</h2>
+    <textarea id="notes" aria-label="Lecture notes"></textarea>
+    <div>
+      <button id="sample" class="ghost">Load sample notes</button>
+      <button id="build">Make my steps</button>
+    </div>
+    <div id="keywords" aria-live="polite"></div>
+    <div id="chunks"></div>
+  </section>
+
+  <section aria-labelledby="h3">
+    <h2 id="h3">3. Focus, then really rest</h2>
+    <p id="timer">--:--</p>
+    <p id="timerLabel"></p>
+    <button id="startTimer">Start focus block</button>
+    <button id="readAloud" class="ghost">Read my steps aloud</button>
+    <button id="stopRead" class="ghost">Stop reading</button>
+  </section>
+
+  <section aria-labelledby="h4">
+    <h2 id="h4">4. Check you actually remember it</h2>
+    <div id="cards"><p>Build your steps first — recall cards appear here.</p></div>
+  </section>
+</main>
+<script src="logic.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const SAMPLE = "Photosynthesis is the process by which green plants convert sunlight, water and carbon dioxide into glucose and oxygen. The light dependent reactions take place in the thylakoid membrane and produce ATP and NADPH. The Calvin cycle uses ATP and NADPH to fix carbon dioxide into organic molecules. Chlorophyll absorbs mostly blue and red light, which is why leaves appear green. Limiting factors such as light intensity, carbon dioxide concentration and temperature control the rate of photosynthesis.";
+let current = null, timerId = null;
+
+function refreshAdvice() {
+  const stress = Number($("stress").value);
+  $("stressVal").textContent = stress;
+  const p = ClearStep.plan("Placeholder sentence for planning. Another placeholder sentence here.", stress);
+  $("advice").textContent = p.advice + " Suggested block: " + p.focusMinutes + " min focus, " + p.breakMinutes + " min break.";
+}
+$("stress").addEventListener("input", refreshAdvice);
+refreshAdvice();
+
+$("sample").onclick = () => { $("notes").value = SAMPLE; };
+
+$("build").onclick = () => {
+  const text = $("notes").value.trim();
+  if (!text) { $("chunks").innerHTML = "<p>Paste some notes first, or load the sample.</p>"; return; }
+  current = ClearStep.plan(text, Number($("stress").value));
+  $("keywords").innerHTML = "<strong>Key ideas:</strong> " +
+    current.keywords.map(k => '<span class="chip">' + k + "</span>").join("");
+  $("chunks").innerHTML = current.chunks.map((c, i) =>
+    '<div class="chunk" id="chunk' + i + '"><strong>Step ' + (i + 1) + " of " + current.chunks.length +
+    "</strong><p>" + c.join(" ") + '</p><button class="ghost" onclick="document.getElementById(\'chunk' + i +
+    '\').classList.toggle(\'done\')">Mark done</button></div>').join("");
+  const cards = ClearStep.clozeCards(text);
+  $("cards").innerHTML = cards.length ? cards.map((c, i) =>
+    '<div class="card"><p>' + c.prompt + '</p><button class="ghost" onclick="this.nextElementSibling.hidden=false">Reveal answer</button>' +
+    '<p class="answer" hidden>' + c.answer + "</p></div>").join("")
+    : "<p>No recall cards could be made from that text yet.</p>";
+  $("timerLabel").textContent = "Ready: " + current.focusMinutes + " minutes of focus, then " + current.breakMinutes + " minutes away from the screen.";
+};
+
+$("startTimer").onclick = () => {
+  if (!current) { $("timerLabel").textContent = "Build your steps first."; return; }
+  clearInterval(timerId);
+  let seconds = current.focusMinutes * 60;
+  const tick = () => {
+    $("timer").textContent = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+    if (seconds-- <= 0) {
+      clearInterval(timerId);
+      $("timerLabel").textContent = "Focus block done. Take your " + current.breakMinutes + "-minute break now — stand up, water, no scrolling.";
+    }
+  };
+  tick(); timerId = setInterval(tick, 1000);
+};
+
+$("readAloud").onclick = () => {
+  if (!current) return;
+  speechSynthesis.cancel();
+  current.chunks.forEach((c, i) => speechSynthesis.speak(new SpeechSynthesisUtterance("Step " + (i + 1) + ". " + c.join(" "))));
+};
+$("stopRead").onclick = () => speechSynthesis.cancel();
+</script>
+</body>
+</html>
